@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView,
-  StyleSheet, Switch, Text, TextInput, View,
+  Linking, Share, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Speech from 'expo-speech';
@@ -11,10 +11,22 @@ import {
   defaultSettings, demoBrain, formatWhen, uid,
 } from './src/core';
 import { chatWithModel, providerPresets, testConnection } from './src/api';
-import { loadApiKey, loadJSON, saveApiKey, saveJSON } from './src/storage';
+import { loadApiKey, loadJSON, loadSecret, saveApiKey, saveJSON, saveSecret } from './src/storage';
+import {
+  AGENTS, AgentId, Artifact, AuditEntry, Automation, Proposal, TOOLS,
+  agentById, agentSystemPrompt, canExecute, classifyRequest, defaultAutomations, makeProposal,
+} from './src/agents';
+import {
+  generateCoverLetter, generateGameArtifact, generateResumeArtifact, generateSiteArtifact,
+  googleCalendarUrl, jobsUrl, mailtoUrl, searchUrl, slugify,
+} from './src/generators';
+import { INTEGRATION_GUIDE, githubCreateIssue, githubCreateRepo, githubListRepos } from './src/integrations';
+import { LIMITS, codeArtifact, planArtifact, searchKnowledge } from './src/knowledge';
 
-type Tab = 'chat' | 'tarefas' | 'memoria' | 'ajustes';
-const K = { messages: 'panam.messages.v1', memories: 'panam.memories.v1', tasks: 'panam.tasks.v1', settings: 'panam.settings.v1' };
+type Tab = 'chat' | 'agentes' | 'projetos' | 'acoes' | 'tarefas' | 'memoria' | 'ajustes';
+const K = { messages: 'panam.messages.v1', memories: 'panam.memories.v1', tasks: 'panam.tasks.v1', settings: 'panam.settings.v1',
+  artifacts: 'panam.artifacts.v1', proposals: 'panam.proposals.v1', automations: 'panam.automations.v1',
+  audit: 'panam.audit.v1', githubUser: 'panam.githubUser.v1' };
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -48,18 +60,33 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [newTask, setNewTask] = useState('');
   const [newMemory, setNewMemory] = useState('');
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [automations, setAutomations] = useState<Automation[]>(defaultAutomations);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [agent, setAgent] = useState<AgentId>('geral');
+  const [githubUser, setGithubUser] = useState('');
+  const [githubToken, setGithubToken] = useState('');
   const listRef = useRef<FlatList<ChatMessage>>(null);
 
   useEffect(() => {
     (async () => {
-      const [m, mem, t, s, key] = await Promise.all([
+      const [m, mem, t, s, key, arts, props, autos, aud, ghUser, ghToken] = await Promise.all([
         loadJSON<ChatMessage[]>(K.messages, []),
         loadJSON<MemoryItem[]>(K.memories, []),
         loadJSON<TaskItem[]>(K.tasks, []),
         loadJSON<AssistantSettings>(K.settings, defaultSettings),
         loadApiKey(),
+        loadJSON<Artifact[]>(K.artifacts, []),
+        loadJSON<Proposal[]>(K.proposals, []),
+        loadJSON<Automation[]>(K.automations, defaultAutomations),
+        loadJSON<AuditEntry[]>(K.audit, []),
+        loadJSON<string>(K.githubUser, ''),
+        loadSecret('panam.githubToken.v1'),
       ]);
       setMemories(mem); setTasks(t); setSettings({ ...defaultSettings, ...s }); setApiKey(key);
+      setArtifacts(arts); setProposals(props); setAutomations(autos); setAudit(aud);
+      setGithubUser(ghUser); setGithubToken(ghToken);
       setMessages(m.length ? m : [{
         id: uid(), role: 'assistant', at: Date.now(),
         text: `Oi, ${s.userName || 'Iran'}. Sou a ${s.assistantName || 'Panam'}, sua assistente particular. Estou em modo demo offline: guardo memória, tarefas e lembretes neste aparelho. Para conversar com IA de verdade, conecta sua chave em Ajustes. Manda “ajuda” para começar.`,
@@ -72,6 +99,11 @@ export default function App() {
   useEffect(() => { if (ready) saveJSON(K.memories, memories); }, [memories, ready]);
   useEffect(() => { if (ready) saveJSON(K.tasks, tasks); }, [tasks, ready]);
   useEffect(() => { if (ready) saveJSON(K.settings, settings); }, [settings, ready]);
+  useEffect(() => { if (ready) saveJSON(K.artifacts, artifacts); }, [artifacts, ready]);
+  useEffect(() => { if (ready) saveJSON(K.proposals, proposals); }, [proposals, ready]);
+  useEffect(() => { if (ready) saveJSON(K.automations, automations); }, [automations, ready]);
+  useEffect(() => { if (ready) saveJSON(K.audit, audit.slice(0, 100)); }, [audit, ready]);
+  useEffect(() => { if (ready) saveJSON(K.githubUser, githubUser); }, [githubUser, ready]);
 
   const openTasks = useMemo(() => tasks.filter((t) => !t.done), [tasks]);
 
@@ -108,14 +140,72 @@ export default function App() {
     await applyAction(local.action);
     let reply = local.reply;
     const isCommand = local.action.type !== 'none' || /^(ajuda|lista|o que você lembra|que horas)/i.test(text);
-    if (settings.mode === 'api' && !isCommand) {
+    const cls = classifyRequest(text);
+    setAgent(cls.agent);
+    const planText = `\n\nPlano (${agentById(cls.agent).name}):\n${cls.plan.map((p, i) => `${i + 1}. ${p}`).join('\n')}`;
+    let handled = false;
+    if (!isCommand && cls.intent === 'criar-jogo') {
+      const art = generateGameArtifact(text);
+      setArtifacts((p) => [art, ...p]);
+      reply = `Jogo criado, ${settings.userName}: “${art.title}” (${art.filename}), jogável no navegador/celular. Está na aba Projetos — compartilhe ou salve o arquivo HTML.${planText}`;
+      handled = true;
+    } else if (!isCommand && cls.intent === 'criar-site') {
+      const art = generateSiteArtifact(text, settings.userName);
+      setArtifacts((p) => [art, ...p]);
+      reply = `Site criado, ${settings.userName}: “${art.title}” (${art.filename}), responsivo e completo. Está na aba Projetos.${planText}`;
+      handled = true;
+    } else if (!isCommand && cls.intent === 'carreira') {
+      const skills = memories.filter((m) => /java|python|javascript|react|sql|c#|angular|spring|node/i.test(m.text)).map((m) => m.text);
+      const resume = generateResumeArtifact({
+        name: settings.userName, role: 'Analista de Desenvolvimento Jr.',
+        skills: skills.length ? skills : ['Java', 'Python', 'JavaScript', 'SQL', 'React', 'Git/GitHub'],
+        experience: ['Projetos práticos de portfólio publicados no GitHub (edite com suas experiências reais)'],
+        education: '(edite com sua formação real)',
+      });
+      const letter = generateCoverLetter(settings.userName, 'Analista de Desenvolvimento Jr.', '');
+      setArtifacts((p) => [letter, resume, ...p]);
+      reply = `Currículo e carta preparados e salvos em Projetos, ${settings.userName}. Revise e edite com seus dados reais — nunca invente experiência.${planText}`;
+      handled = true;
+    } else if (!isCommand && /c[oó]digo|script|fun[cç][aã]o/.test(text.toLocaleLowerCase('pt-BR'))) {
+      const art = codeArtifact(text);
+      setArtifacts((p) => [art, ...p]);
+      reply = `Código inicial gerado (${art.filename}) e salvo em Projetos.${planText}`;
+      handled = true;
+    } else if (!isCommand && cls.intent === 'pesquisar') {
+      reply = `Pesquisa pronta, ${settings.userName}: ${searchUrl(text)}\nAbra o link e me traga o que achou que eu comparo e resumo.${planText}`;
+      handled = true;
+    }
+    if (!isCommand && cls.needsApproval) {
+      const tool = cls.tools.find((t) => ['github.create_repo', 'job.apply', 'email.send'].includes(t)) ?? 'github.create_repo';
+      const proposal = makeProposal(
+        tool === 'job.apply' ? 'Enviar candidatura/currículo' : 'Publicar/enviar externamente',
+        `Pedido: “${text}”. Nada é enviado sem você aprovar aqui.`,
+        tool, { request: text, repoName: slugify(text) },
+      );
+      setProposals((p) => [proposal, ...p]);
+      reply += `\n\n⚠️ Ação externa detectada: criei uma proposta na aba Ações. Só executo depois da sua aprovação.`;
+      handled = true;
+    }
+    if (!handled && !isCommand && settings.mode !== 'api') {
+      const pack = searchKnowledge(text);
+      if (pack) { reply = `${pack.answer}${planText}`; handled = true; }
+      else if (/plano|planeja|como (faço|fazer)|quero/.test(text.toLocaleLowerCase('pt-BR'))) {
+        const art = planArtifact(text);
+        setArtifacts((p) => [art, ...p]);
+        reply = `Plano criado e salvo em Projetos (${art.filename}).${planText}`;
+        handled = true;
+      }
+    }
+    if (settings.mode === 'api' && !isCommand && !handled) {
       try {
         reply = await chatWithModel(
           { endpoint: settings.endpoint, model: settings.model, apiKey },
           settings, memories, tasks, history,
+          agentSystemPrompt(cls.agent, settings, memories, tasks),
         );
       } catch (e: any) {
-        reply = `${local.reply}\n\n(API não respondeu: ${e?.message || 'erro desconhecido'} — confira Ajustes.)`;
+        const pack = searchKnowledge(text);
+        reply = `${pack ? pack.answer : local.reply}\n\n(API não respondeu: ${e?.message || 'erro desconhecido'} — confira Ajustes.)`;
       }
     }
     const botMsg: ChatMessage = { id: uid(), role: 'assistant', text: reply, at: Date.now() };
@@ -140,6 +230,47 @@ export default function App() {
       rec.start(); setNotice('Ouvindo… fala agora.');
     } catch { setNotice('Ditado indisponível neste navegador.'); }
   }, []);
+
+  const logAudit = useCallback((text: string) => {
+    setAudit((p) => [{ id: uid(), text, at: Date.now() }, ...p]);
+  }, []);
+
+  const executeProposal = useCallback(async (proposal: Proposal) => {
+    const approved = { ...proposal, status: 'aprovada' as const };
+    if (!canExecute(proposal.tool, approved)) {
+      setNotice('Esta ação é bloqueada por segurança e não pode ser executada.');
+      return;
+    }
+    setProposals((p) => p.map((x) => (x.id === proposal.id ? approved : x)));
+    try {
+      let result = 'Executado.';
+      if (proposal.tool === 'github.create_repo') {
+        result = await githubCreateRepo(githubToken, proposal.payload.repoName || 'projeto-panam', proposal.payload.request || 'Projeto criado com a Panam Assistente');
+        await Linking.openURL(result);
+      } else if (proposal.tool === 'github.create_issue') {
+        result = await githubCreateIssue(githubToken, githubUser, proposal.payload.repo || '', proposal.title, proposal.detail);
+        await Linking.openURL(result);
+      } else if (proposal.tool === 'job.apply') {
+        result = jobsUrl(proposal.payload.request || 'desenvolvedor junior');
+        await Linking.openURL(result);
+        result = 'Vagas abertas no navegador. Anexe o currículo de Projetos e confirme o envio você mesmo.';
+      } else if (proposal.tool === 'email.send') {
+        await Linking.openURL(mailtoUrl(proposal.payload.to || '', proposal.title, proposal.payload.body || proposal.detail));
+        result = 'E-mail aberto no seu app. Você confirma o envio.';
+      } else if (proposal.tool === 'calendar.create') {
+        await Linking.openURL(googleCalendarUrl(proposal.title, new Date(Date.now() + 3600000), 60, proposal.detail));
+        result = 'Calendário aberto com evento pronto. Você confirma.';
+      }
+      setProposals((p) => p.map((x) => (x.id === proposal.id ? { ...x, status: 'executada', result } : x)));
+      logAudit(`Aprovada e executada: ${proposal.title} — ${result}`);
+      setNotice(result);
+    } catch (e: any) {
+      const msg = e?.message || 'Falha ao executar.';
+      setProposals((p) => p.map((x) => (x.id === proposal.id ? { ...x, status: 'falhou', result: msg } : x)));
+      logAudit(`Falhou: ${proposal.title} — ${msg}`);
+      setNotice(msg);
+    }
+  }, [githubToken, githubUser, logAudit]);
 
   const addTaskManual = async () => {
     const title = newTask.trim(); if (!title) return;
@@ -166,7 +297,7 @@ export default function App() {
             {settings.mode === 'api' ? `IA conectada • ${settings.model}` : 'Modo demo offline • memória local'}
           </Text>
         </View>
-        <View style={styles.badge}><Text style={styles.badgeText}>{openTasks.length} tarefas</Text></View>
+        <View style={styles.badge}><Text style={styles.badgeText}>{openTasks.length} tarefas • {proposals.filter((x) => x.status === 'pendente').length} aprovações</Text></View>
       </View>
 
       {tab === 'chat' && (
@@ -186,7 +317,7 @@ export default function App() {
           {busy && <Text style={styles.typing}>{settings.assistantName} está pensando…</Text>}
           {!!notice && <Text style={styles.notice}>{notice}</Text>}
           <View style={styles.quickRow}>
-            {['ajuda', 'lista tarefas', 'o que você lembra'].map((q) => (
+            {['cria um jogo chamado Caça-Estrelas', 'cria um site chamado Meu Portfólio', 'prepara meu currículo', 'lista tarefas'].map((q) => (
               <Pressable key={q} style={styles.chip} onPress={() => send(q)}><Text style={styles.chipText}>{q}</Text></Pressable>
             ))}
           </View>
@@ -202,6 +333,105 @@ export default function App() {
             </Pressable>
           </View>
         </>
+      )}
+
+      {tab === 'agentes' && (
+        <ScrollView contentContainerStyle={styles.page}>
+          <Text style={styles.h1}>Agentes especialistas</Text>
+          <Text style={styles.hint}>Cada pedido é roteado para o agente certo. Ações externas sempre pedem sua aprovação na aba Ações.</Text>
+          {AGENTS.map((a) => (
+            <Pressable key={a.id} style={[styles.card, agent === a.id && styles.cardActive]} onPress={() => { setAgent(a.id); setTab('chat'); }}>
+              <Text style={{ fontSize: 26 }}>{a.emoji}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>{a.name}{agent === a.id ? ' • ativo' : ''}</Text>
+                <Text style={styles.cardSub}>{a.mission}</Text>
+                <Text style={styles.cardSub}>Habilidades: {a.skills.join(', ')}</Text>
+              </View>
+            </Pressable>
+          ))}
+          <Text style={[styles.h1, { marginTop: 18 }]}>Ferramentas e segurança</Text>
+          {TOOLS.map((t) => (
+            <View key={t.id} style={styles.card}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>{t.name}</Text>
+                <Text style={styles.cardSub}>{t.description}</Text>
+              </View>
+              <Text style={[styles.risk, t.risk === 'segura' ? styles.riskSafe : t.risk === 'aprovacao' ? styles.riskAsk : styles.riskBlock]}>
+                {t.risk === 'segura' ? 'segura' : t.risk === 'aprovacao' ? 'aprovação' : 'bloqueada'}
+              </Text>
+            </View>
+          ))}
+          <Text style={[styles.h1, { marginTop: 18 }]}>Limites</Text>
+          {LIMITS.map((l) => <Text key={l} style={styles.hint}>• {l}</Text>)}
+        </ScrollView>
+      )}
+
+      {tab === 'projetos' && (
+        <ScrollView contentContainerStyle={styles.page}>
+          <Text style={styles.h1}>Projetos e arquivos</Text>
+          <Text style={styles.hint}>Jogos, sites, currículos, cartas, planos e código gerados ficam aqui, neste aparelho.</Text>
+          {artifacts.length === 0 && <Text style={styles.empty}>Nada ainda. No chat: “cria um jogo...”, “cria um site...” ou “prepara meu currículo”.</Text>}
+          {artifacts.map((a) => (
+            <View key={a.id} style={styles.cardCol}>
+              <Text style={styles.cardTitle}>{a.kind === 'jogo' ? '🎮' : a.kind === 'site' ? '🌐' : a.kind === 'curriculo' ? '💼' : '📄'} {a.title}</Text>
+              <Text style={styles.cardSub}>{a.filename} • {new Date(a.at).toLocaleString('pt-BR')}</Text>
+              <Text style={styles.preview} numberOfLines={4}>{a.content.slice(0, 400)}</Text>
+              <View style={styles.quickRow}>
+                <Pressable style={styles.chip} onPress={() => Share.share({ title: a.filename, message: a.content })}>
+                  <Text style={styles.chipText}>Compartilhar / salvar</Text>
+                </Pressable>
+                <Pressable style={styles.chip} onPress={() => setArtifacts((p) => p.filter((x) => x.id !== a.id))}>
+                  <Text style={styles.chipText}>Excluir</Text>
+                </Pressable>
+              </View>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+
+      {tab === 'acoes' && (
+        <ScrollView contentContainerStyle={styles.page}>
+          <Text style={styles.h1}>Ações e aprovações</Text>
+          <Text style={styles.hint}>Nada externo acontece sem você aprovar aqui: enviar currículo/e-mail, candidatar, publicar, criar evento.</Text>
+          {!!notice && <Text style={styles.notice}>{notice}</Text>}
+          {proposals.length === 0 && <Text style={styles.empty}>Nenhuma proposta. Peça no chat algo como “envia meu currículo para vagas”.</Text>}
+          {proposals.map((pr) => (
+            <View key={pr.id} style={styles.cardCol}>
+              <Text style={styles.cardTitle}>{pr.title} • {pr.status}</Text>
+              <Text style={styles.cardSub}>{pr.detail}</Text>
+              {!!pr.result && <Text style={styles.cardSub}>{pr.result}</Text>}
+              {pr.status === 'pendente' && (
+                <View style={styles.quickRow}>
+                  <Pressable style={[styles.chip, styles.chipActive]} onPress={() => executeProposal(pr)}>
+                    <Text style={styles.chipText}>Aprovar e executar</Text>
+                  </Pressable>
+                  <Pressable style={styles.chip} onPress={() => {
+                    setProposals((p) => p.map((x) => (x.id === pr.id ? { ...x, status: 'recusada' } : x)));
+                    logAudit(`Recusada: ${pr.title}`);
+                  }}><Text style={styles.chipText}>Recusar</Text></Pressable>
+                </View>
+              )}
+            </View>
+          ))}
+          <Text style={[styles.h1, { marginTop: 18 }]}>Automações</Text>
+          {automations.map((a) => (
+            <View key={a.id} style={styles.card}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>{a.name}</Text>
+                <Text style={styles.cardSub}>{a.schedule} — {a.action}</Text>
+              </View>
+              <Switch value={a.enabled} onValueChange={(v) => {
+                setAutomations((p) => p.map((x) => (x.id === a.id ? { ...x, enabled: v } : x)));
+                logAudit(`Automação ${a.name} ${v ? 'ativada' : 'desativada'}`);
+              }} />
+            </View>
+          ))}
+          <Text style={[styles.h1, { marginTop: 18 }]}>Histórico</Text>
+          {audit.length === 0 && <Text style={styles.empty}>Sem registros ainda.</Text>}
+          {audit.slice(0, 30).map((e) => (
+            <Text key={e.id} style={styles.hint}>{new Date(e.at).toLocaleString('pt-BR')} — {e.text}</Text>
+          ))}
+        </ScrollView>
       )}
 
       {tab === 'tarefas' && (
@@ -302,6 +532,29 @@ export default function App() {
             }}><Text style={styles.chipText}>Testar conexão</Text></Pressable>
           </View>
           {!!notice && <Text style={styles.notice}>{notice}</Text>}
+          <Text style={[styles.h1, { marginTop: 22 }]}>Integrações</Text>
+          {INTEGRATION_GUIDE.map((g) => (
+            <Text key={g.name} style={styles.hint}><Text style={{ fontWeight: '800', color: '#fff' }}>{g.name}: </Text>{g.how}</Text>
+          ))}
+          <Text style={styles.label}>Usuário do GitHub</Text>
+          <TextInput style={styles.field} autoCapitalize="none" value={githubUser} onChangeText={setGithubUser}
+            placeholder="ex.: IranVilacas" placeholderTextColor="#8b8fa3" />
+          <Text style={styles.label}>Token do GitHub (fine-grained, nunca sua senha)</Text>
+          <TextInput style={styles.field} autoCapitalize="none" secureTextEntry value={githubToken}
+            placeholder="cole o token aqui" placeholderTextColor="#8b8fa3"
+            onChangeText={(v) => { setGithubToken(v); saveSecret('panam.githubToken.v1', v); }} />
+          <View style={styles.quickRow}>
+            <Pressable style={styles.chip} onPress={async () => {
+              try {
+                const repos = await githubListRepos(githubUser, githubToken);
+                setNotice(repos.length ? `GitHub OK: ${repos.slice(0, 5).map((r) => r.name).join(', ')}` : 'GitHub OK, nenhum repositório público.');
+                logAudit('GitHub conectado/listado');
+              } catch (e: any) { setNotice(e?.message || 'Falha no GitHub.'); }
+            }}><Text style={styles.chipText}>Testar GitHub</Text></Pressable>
+            <Pressable style={styles.chip} onPress={() => Linking.openURL('https://github.com/settings/tokens?type=beta')}>
+              <Text style={styles.chipText}>Criar token</Text>
+            </Pressable>
+          </View>
           <Pressable style={styles.dangerBtn} onPress={() => { setMessages([]); setNotice('Conversa apagada deste aparelho.'); }}>
             <Text style={styles.dangerText}>Apagar conversa</Text>
           </Pressable>
@@ -309,7 +562,7 @@ export default function App() {
       )}
 
       <View style={styles.tabBar}>
-        {([['chat', '💬 Chat'], ['tarefas', '✅ Tarefas'], ['memoria', '🧠 Memória'], ['ajustes', '⚙️ Ajustes']] as [Tab, string][]).map(([key, label]) => (
+        {([['chat', '💬'], ['agentes', '🤖'], ['projetos', '📁'], ['acoes', '✋'], ['tarefas', '✅'], ['memoria', '🧠'], ['ajustes', '⚙️']] as [Tab, string][]).map(([key, label]) => (
           <Pressable key={key} style={styles.tabBtn} onPress={() => setTab(key)}>
             <Text style={[styles.tabText, tab === key && styles.tabActive]}>{label}</Text>
           </Pressable>
@@ -363,6 +616,13 @@ const styles = StyleSheet.create({
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18 },
   dangerBtn: { marginTop: 26, borderWidth: 1, borderColor: '#ff5c8a', borderRadius: 14, padding: 14, alignItems: 'center' },
   dangerText: { color: '#ff8fab', fontWeight: '800' },
+  cardActive: { borderWidth: 2, borderColor: '#ff5c8a' },
+  cardCol: { backgroundColor: '#1d1d30', borderRadius: 16, padding: 14, marginBottom: 10 },
+  preview: { color: '#a7abc2', fontSize: 12, marginTop: 8, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
+  risk: { fontSize: 11, fontWeight: '800', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4, overflow: 'hidden', color: '#111' },
+  riskSafe: { backgroundColor: '#7bf1a8' },
+  riskAsk: { backgroundColor: '#ffd166' },
+  riskBlock: { backgroundColor: '#ff8fab' },
   tabBar: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#23233a', paddingBottom: Platform.OS === 'ios' ? 22 : 8, paddingTop: 8, backgroundColor: '#111122' },
   tabBtn: { flex: 1, alignItems: 'center', paddingVertical: 6 },
   tabText: { color: '#8b8fa3', fontSize: 13, fontWeight: '700' },

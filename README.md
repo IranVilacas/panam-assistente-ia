@@ -46,3 +46,11 @@ Workflow manual **Android Preview APK** (Actions) compila, valida com
 - Sem analytics, sem rastreamento, sem servidor próprio.
 - Ao usar sua API, o texto vai direto do aparelho para o provedor que você
   configurou, nas regras dele.
+
+## Novidades v2 — agentes e ferramentas
+- 7 agentes: Geral, Jogos, Sites, Carreira, Pesquisa, Organização e Automação.
+- Gera jogo HTML jogável, site responsivo, currículo ATS, carta, plano e código — salvos em **Projetos**.
+- Conhecimento offline (programação, carreira, marketing, estudos, finanças, saúde, segurança) + sua chave de IA para qualquer pergunta.
+- **Ações**: enviar currículo/e-mail, candidatar, publicar e criar evento só com sua aprovação.
+- Integrações sem senha: GitHub (token limitado no cofre), e-mail, calendário, navegador e arquivos.
+- Automações e histórico de auditoria. Detalhes: `docs/agentes-e-seguranca.md`.

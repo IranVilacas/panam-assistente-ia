@@ -8,6 +8,7 @@ export async function chatWithModel(
   memories: MemoryItem[],
   tasks: TaskItem[],
   history: ChatMessage[],
+  extraSystem?: string,
 ): Promise<string> {
   const endpoint = normalizeEndpoint(config.endpoint);
   if (!endpoint || !config.model.trim()) throw new Error('Configure endpoint e modelo nos Ajustes.');
@@ -24,7 +25,7 @@ export async function chatWithModel(
         model: config.model.trim(),
         temperature: 0.7,
         messages: [
-          { role: 'system', content: systemPrompt(settings, memories, tasks) },
+          { role: 'system', content: extraSystem ?? systemPrompt(settings, memories, tasks) },
           ...history.slice(-14).map((m) => ({ role: m.role, content: m.text })),
         ],
       }),

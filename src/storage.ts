@@ -40,3 +40,23 @@ export async function saveApiKey(value: string): Promise<void> {
     else await SecureStore.deleteItemAsync(KEY_NAME);
   } catch { /* ignore */ }
 }
+
+/** Segredos genéricos (ex.: token do GitHub) — mesmo cofre da chave de API. */
+export async function loadSecret(name: string): Promise<string> {
+  try {
+    if (Platform.OS === 'web') return globalThis.sessionStorage?.getItem(name) ?? '';
+    return (await SecureStore.getItemAsync(name)) ?? '';
+  } catch { return ''; }
+}
+export async function saveSecret(name: string, value: string): Promise<void> {
+  const v = value.trim();
+  try {
+    if (Platform.OS === 'web') {
+      if (v) globalThis.sessionStorage?.setItem(name, v);
+      else globalThis.sessionStorage?.removeItem(name);
+      return;
+    }
+    if (v) await SecureStore.setItemAsync(name, v);
+    else await SecureStore.deleteItemAsync(name);
+  } catch { /* ignore */ }
+}
