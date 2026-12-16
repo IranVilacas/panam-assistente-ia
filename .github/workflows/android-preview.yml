@@ -44,6 +44,49 @@ jobs:
       - name: Testes
         run: npm test
 
+      - name: Gerar icones placeholder se assets ausentes
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import math, os, struct, zlib
+
+          def chunk(kind, data):
+              return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+
+          def png(path, size, bg, fg, radius_ratio):
+              if os.path.exists(path):
+                  print(f'ok: {path}')
+                  return
+              print(f'::warning::Asset ausente, gerando placeholder temporario: {path}')
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              channels = len(bg)
+              center = size // 2
+              radius = int(size * radius_ratio)
+              rows = []
+              for y in range(size):
+                  dy = y - center
+                  if abs(dy) < radius:
+                      dx = int(math.sqrt(radius * radius - dy * dy))
+                      row = bg * (center - dx) + fg * (2 * dx) + bg * (size - center - dx)
+                  else:
+                      row = bg * size
+                  rows.append(b'\x00' + row)
+              color_type = 6 if channels == 4 else 2
+              ihdr = struct.pack('>IIBBBBB', size, size, 8, color_type, 0, 0, 0)
+              data = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
+              with open(path, 'wb') as f:
+                  f.write(data)
+
+          dark = bytes([13, 13, 23])
+          pink = bytes([255, 92, 138])
+          transparent = bytes([0, 0, 0, 0])
+          pink_rgba = bytes([255, 92, 138, 255])
+          png('assets/icon.png', 1024, dark, pink, 0.30)
+          png('assets/adaptive-icon.png', 1024, transparent, pink_rgba, 0.28)
+          png('assets/splash-icon.png', 1024, transparent, pink_rgba, 0.30)
+          png('assets/favicon.png', 48, dark, pink, 0.30)
+          PY
+
       - name: Gerar projeto Android (Expo prebuild)
         run: npx expo prebuild --platform android --clean
 
