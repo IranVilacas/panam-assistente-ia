@@ -55,6 +55,6 @@ export async function testConnection(config: ApiConfig): Promise<string> {
 export const providerPresets = [
   { name: 'OpenAI', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
   { name: 'OpenRouter', endpoint: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
-  { name: 'Groq', endpoint: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+  { name: 'Groq', endpoint: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b' },
   { name: 'Ollama local', endpoint: 'http://localhost:11434/v1', model: 'llama3.1' },
 ];

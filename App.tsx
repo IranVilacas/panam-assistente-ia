@@ -85,7 +85,10 @@ export default function App() {
         loadJSON<string>(K.githubUser, ''),
         loadSecret('panam.githubToken.v1'),
       ]);
-      setMemories(mem); setTasks(t); setSettings({ ...defaultSettings, ...s }); setApiKey(key);
+      // Groq desligou llama-3.3-70b-versatile no plano grátis (16/08/2026); migra ajuste salvo.
+      const migrated = s.model === 'llama-3.3-70b-versatile' && (s.endpoint || '').includes('api.groq.com')
+        ? { ...s, model: 'openai/gpt-oss-120b' } : s;
+      setMemories(mem); setTasks(t); setSettings({ ...defaultSettings, ...migrated }); setApiKey(key);
       setArtifacts(arts); setProposals(props); setAutomations(autos); setAudit(aud);
       setGithubUser(ghUser); setGithubToken(ghToken);
       setMessages(m.length ? m : [{
