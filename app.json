@@ -1,0 +1,61 @@
+{
+  "expo": {
+    "name": "Panam Assistente",
+    "slug": "panam-assistente-ia",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "scheme": "panamassistente",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0d0d17"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "br.com.panam.assistente",
+      "buildNumber": "1",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "Para ditar mensagens para sua assistente.",
+        "NSSpeechRecognitionUsageDescription": "Para transformar sua voz em texto."
+      }
+    },
+    "android": {
+      "package": "br.com.panam.assistente",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0d0d17"
+      },
+      "versionCode": 1,
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "name": "Panam Assistente",
+      "shortName": "Panam",
+      "lang": "pt-BR",
+      "themeColor": "#0d0d17",
+      "backgroundColor": "#0d0d17",
+      "display": "standalone",
+      "description": "Assistente IA particular: chat, memória local, tarefas, lembretes e voz. Modo demo offline ou sua própria chave de API."
+    },
+    "plugins": [
+      "expo-asset",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#ff5c8a"
+        }
+      ]
+    ],
+    "owner": "iranvilacasvrs-team",
+    "description": "Assistente IA particular: chat, memória local, tarefas, lembretes e voz. Modo demo offline ou sua própria chave de API."
+  }
+}

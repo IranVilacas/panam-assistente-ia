@@ -1,0 +1,43 @@
+{
+  "name": "panam-assistente-ia",
+  "version": "1.0.0",
+  "private": true,
+  "main": "node_modules/expo/AppEntry.js",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc src/core.ts tests/core.test.ts --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck --outDir .test-dist && node --test .test-dist/tests/core.test.js",
+    "export:web": "expo export --platform web --output-dir dist-web",
+    "build:preview:android": "eas build --platform android --profile preview",
+    "build:preview:ios": "eas build --platform ios --profile preview"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "4.0.1",
+    "@react-native-async-storage/async-storage": "1.24.0",
+    "expo": "~52.0.0",
+    "expo-application": "~6.0.2",
+    "expo-asset": "11.0.5",
+    "expo-constants": "~17.0.8",
+    "expo-device": "~7.0.3",
+    "expo-notifications": "~0.29.14",
+    "expo-secure-store": "~14.0.1",
+    "expo-speech": "~13.0.1",
+    "expo-status-bar": "~2.0.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-native": "0.76.9",
+    "react-native-web": "0.19.13"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@types/react": "~18.3.12",
+    "babel-preset-expo": "12.0.9",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=18 <23"
+  }
+}

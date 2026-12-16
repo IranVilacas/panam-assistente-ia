@@ -1,0 +1,48 @@
+# Panam Assistente — IA particular do Iran
+
+Assistente pessoal para **Android, iOS e web** (React Native + Expo + TypeScript):
+chat, **memória local**, **tarefas**, **lembretes com notificação**, **voz**
+(ouvir respostas; ditado na web/Chrome) e personalidade configurável.
+
+> É uma assistente própria, criada para o Iran. Não é a Muse e não tem acesso
+> a contas, arquivos ou mensagens fora deste app.
+
+## Dois cérebros
+
+1. **Modo demo offline (padrão, sem chave):** comandos em português funcionam
+   sem internet — memória, tarefas, lembretes, listas, ajuda.
+   - `lembra que eu gosto de café`
+   - `cria tarefa revisar currículo`
+   - `me lembra de estudar amanhã às 9h`
+   - `lista tarefas` · `o que você lembra` · `ajuda`
+2. **Sua API (opcional):** em **Ajustes**, escolha OpenAI, OpenRouter, Groq,
+   Ollama local ou qualquer endpoint compatível com OpenAI
+   (`POST /chat/completions`), informe modelo e **cole sua chave**.
+   A chave fica no **cofre do aparelho** (Keychain/Keystore; na web, só na
+   sessão do navegador) — nunca no GitHub e nunca em servidor nosso.
+   Memórias e tarefas abertas vão como contexto para o modelo que você escolher.
+
+## Rodar
+
+```bash
+npm install
+npm start          # Expo Go / emulador
+npm run web        # navegador
+npm test           # testes do cérebro offline
+npm run typecheck
+```
+
+## APK Android
+
+Workflow manual **Android Preview APK** (Actions) compila, valida com
+`apksigner` e publica uma **Release com APK direto** instalável
+(assinatura debug, distribuição interna). iOS: build via EAS
+(`npm run build:preview:ios`) exige conta Apple Developer para aparelho/TestFlight.
+
+## Privacidade
+
+- Conversa, memória e tarefas: **só no aparelho** (AsyncStorage).
+- Chave de API: cofre do sistema; apagar em Ajustes limpando o campo.
+- Sem analytics, sem rastreamento, sem servidor próprio.
+- Ao usar sua API, o texto vai direto do aparelho para o provedor que você
+  configurou, nas regras dele.
