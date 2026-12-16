@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView,
-  Linking, Share, StyleSheet, Switch, Text, TextInput, View,
+  Image, Linking, Share, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Speech from 'expo-speech';
@@ -23,7 +23,7 @@ import {
 import { INTEGRATION_GUIDE, githubCreateIssue, githubCreateRepo, githubListRepos } from './src/integrations';
 import { LIMITS, codeArtifact, planArtifact, searchKnowledge } from './src/knowledge';
 
-type Tab = 'chat' | 'agentes' | 'projetos' | 'acoes' | 'tarefas' | 'memoria' | 'ajustes';
+type Tab = 'inicio' | 'chat' | 'agentes' | 'projetos' | 'acoes' | 'tarefas' | 'memoria' | 'ajustes';
 const K = { messages: 'panam.messages.v1', memories: 'panam.memories.v1', tasks: 'panam.tasks.v1', settings: 'panam.settings.v1',
   artifacts: 'panam.artifacts.v1', proposals: 'panam.proposals.v1', automations: 'panam.automations.v1',
   audit: 'panam.audit.v1', githubUser: 'panam.githubUser.v1' };
@@ -48,7 +48,7 @@ async function scheduleReminder(task: TaskItem): Promise<string | undefined> {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('chat');
+  const [tab, setTab] = useState<Tab>('inicio');
   const [ready, setReady] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -67,6 +67,7 @@ export default function App() {
   const [agent, setAgent] = useState<AgentId>('geral');
   const [githubUser, setGithubUser] = useState('');
   const [githubToken, setGithubToken] = useState('');
+  const [backupText, setBackupText] = useState('');
   const listRef = useRef<FlatList<ChatMessage>>(null);
 
   useEffect(() => {
@@ -290,7 +291,7 @@ export default function App() {
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <StatusBar style="light" />
       <View style={styles.header}>
-        <View style={styles.avatar}><Text style={styles.avatarText}>{(settings.assistantName || 'P').slice(0, 1)}</Text></View>
+        <Image source={require('./assets/avatar.png')} style={styles.avatar} />
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>{settings.assistantName}</Text>
           <Text style={styles.subtitle}>
@@ -299,6 +300,35 @@ export default function App() {
         </View>
         <View style={styles.badge}><Text style={styles.badgeText}>{openTasks.length} tarefas • {proposals.filter((x) => x.status === 'pendente').length} aprovações</Text></View>
       </View>
+
+
+      {tab === 'inicio' && (
+        <ScrollView contentContainerStyle={styles.page}>
+          <View style={styles.hero}>
+            <Image source={require('./assets/avatar.png')} style={styles.heroAvatar} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.h1}>Oi, {settings.userName} 👋</Text>
+              <Text style={styles.hint}>Sou a {settings.assistantName}, sua IA particular. Crio jogos e sites, preparo currículos, pesquiso, organizo seu dia e automatizo — ações externas só com sua aprovação.</Text>
+              <Text style={styles.statusPill}>{settings.mode === 'api' ? `● IA conectada • ${settings.model}` : '● Modo offline pronto • conecte sua chave em Ajustes para IA completa'}</Text>
+            </View>
+          </View>
+          <View style={styles.statsRow}>
+            {[[openTasks.length,'tarefas abertas'],[memories.length,'memórias'],[artifacts.length,'projetos'],[proposals.filter(x=>x.status==='pendente').length,'aprovações']].map(([n,l])=>(
+              <View key={String(l)} style={styles.stat}><Text style={styles.statNum}>{n}</Text><Text style={styles.statLabel}>{l}</Text></View>
+            ))}
+          </View>
+          <Text style={styles.h1}>O que vamos fazer?</Text>
+          <View style={styles.quickRow}>
+            {['cria um jogo chamado Caça-Estrelas','cria um site chamado Meu Portfólio','prepara meu currículo','cria tarefa revisar candidaturas','me lembra de estudar amanhã às 9h','pesquisa vagas desenvolvedor junior remoto'].map(q=>(
+              <Pressable key={q} style={styles.chip} onPress={()=>{setTab('chat'); send(q);}}><Text style={styles.chipText}>{q}</Text></Pressable>
+            ))}
+          </View>
+          <Text style={[styles.h1,{marginTop:16}]}>Próximas tarefas</Text>
+          {openTasks.length===0 ? <Text style={styles.empty}>Nenhuma tarefa aberta. Peça no chat: “cria tarefa ...”.</Text> :
+            openTasks.slice(0,5).map(t=><View key={t.id} style={styles.card}><Text style={[styles.cardTitle,{flex:1}]}>{t.title}</Text>{!!t.remindAt && <Text style={styles.cardSub}>⏰ {formatWhen(t.remindAt)}</Text>}</View>)}
+          <Pressable style={styles.primaryBtn} onPress={()=>setTab('chat')}><Text style={styles.sendText}>Conversar com a {settings.assistantName}</Text></Pressable>
+        </ScrollView>
+      )}
 
       {tab === 'chat' && (
         <>
@@ -555,6 +585,25 @@ export default function App() {
               <Text style={styles.chipText}>Criar token</Text>
             </Pressable>
           </View>
+
+          <Text style={[styles.h1, { marginTop: 22 }]}>Backup</Text>
+          <Text style={styles.hint}>Exporte memória, tarefas, projetos e ajustes (sem chaves/tokens) ou restaure colando um backup.</Text>
+          <View style={styles.quickRow}>
+            <Pressable style={styles.chip} onPress={() => Share.share({ title: 'backup-panam.json', message: JSON.stringify({ app:'panam-assistente', version:3, memories, tasks, artifacts, settings }, null, 2) })}>
+              <Text style={styles.chipText}>Exportar backup</Text>
+            </Pressable>
+          </View>
+          <TextInput style={[styles.field,{minHeight:80}]} multiline value={backupText} onChangeText={setBackupText}
+            placeholder="cole aqui o backup para restaurar" placeholderTextColor="#8b8fa3" />
+          <View style={styles.quickRow}>
+            <Pressable style={styles.chip} onPress={() => {
+              try { const b=JSON.parse(backupText); if(b.app!=='panam-assistente') throw new Error('backup inválido');
+                if(Array.isArray(b.memories)) setMemories(b.memories); if(Array.isArray(b.tasks)) setTasks(b.tasks);
+                if(Array.isArray(b.artifacts)) setArtifacts(b.artifacts); if(b.settings) setSettings({...defaultSettings,...b.settings});
+                setNotice('Backup restaurado.'); logAudit('Backup restaurado');
+              } catch(e:any){ setNotice(e?.message||'Backup inválido.'); }
+            }}><Text style={styles.chipText}>Restaurar backup</Text></Pressable>
+          </View>
           <Pressable style={styles.dangerBtn} onPress={() => { setMessages([]); setNotice('Conversa apagada deste aparelho.'); }}>
             <Text style={styles.dangerText}>Apagar conversa</Text>
           </Pressable>
@@ -562,7 +611,7 @@ export default function App() {
       )}
 
       <View style={styles.tabBar}>
-        {([['chat', '💬'], ['agentes', '🤖'], ['projetos', '📁'], ['acoes', '✋'], ['tarefas', '✅'], ['memoria', '🧠'], ['ajustes', '⚙️']] as [Tab, string][]).map(([key, label]) => (
+        {([['inicio', '🏠'], ['chat', '💬'], ['agentes', '🤖'], ['projetos', '📁'], ['acoes', '✋'], ['tarefas', '✅'], ['memoria', '🧠'], ['ajustes', '⚙️']] as [Tab, string][]).map(([key, label]) => (
           <Pressable key={key} style={styles.tabBtn} onPress={() => setTab(key)}>
             <Text style={[styles.tabText, tab === key && styles.tabActive]}>{label}</Text>
           </Pressable>
@@ -576,7 +625,15 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0d0d17' },
   center: { alignItems: 'center', justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, paddingTop: 48, borderBottomWidth: 1, borderBottomColor: '#23233a' },
-  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#ff5c8a', alignItems: 'center', justifyContent: 'center' },
+  avatar: { width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: '#ff5c8a' },
+  hero: { flexDirection: 'row', gap: 16, backgroundColor: '#1d1d30', borderRadius: 22, padding: 18, marginBottom: 16, alignItems: 'center' },
+  heroAvatar: { width: 112, height: 112, borderRadius: 56, borderWidth: 3, borderColor: '#ff5c8a' },
+  statusPill: { color: '#7bf1a8', fontSize: 12, fontWeight: '700' },
+  statsRow: { flexDirection: 'row', gap: 8, marginBottom: 18 },
+  stat: { flex: 1, backgroundColor: '#1d1d30', borderRadius: 16, padding: 12, alignItems: 'center' },
+  statNum: { color: '#fff', fontSize: 22, fontWeight: '800' },
+  statLabel: { color: '#a7abc2', fontSize: 11, textAlign: 'center' },
+  primaryBtn: { backgroundColor: '#ff5c8a', borderRadius: 16, padding: 16, alignItems: 'center', marginTop: 18 },
   avatarText: { color: '#fff', fontSize: 22, fontWeight: '800' },
   title: { color: '#fff', fontSize: 20, fontWeight: '800' },
   subtitle: { color: '#a7abc2', fontSize: 12, marginTop: 2 },

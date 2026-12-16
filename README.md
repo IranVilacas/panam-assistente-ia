@@ -54,3 +54,9 @@ Workflow manual **Android Preview APK** (Actions) compila, valida com
 - **Ações**: enviar currículo/e-mail, candidatar, publicar e criar evento só com sua aprovação.
 - Integrações sem senha: GitHub (token limitado no cofre), e-mail, calendário, navegador e arquivos.
 - Automações e histórico de auditoria. Detalhes: `docs/agentes-e-seguranca.md`.
+
+## Novidades v3 — completa e legítima
+- Ícone do APK, splash e avatar no app com a foto de perfil da Panam.
+- Tela **Início** com saudação, status da IA, estatísticas, ações rápidas e próximas tarefas.
+- Backup exportável/restaurável (memória, tarefas, projetos e ajustes; sem chaves/tokens).
+- Versão 3.0.0 (versionCode/buildNumber 3).
