@@ -10,7 +10,10 @@ import {
   AssistantSettings, ChatMessage, MemoryItem, TaskItem,
   defaultSettings, demoBrain, formatWhen, uid,
 } from './src/core';
-import { chatWithModel, providerPresets, testConnection } from './src/api';
+import { chatWithModel } from './src/api';
+import { PROVIDERS, Diagnosis, diagnoseConnection, providerById } from './src/providers';
+import { createBackup, parseBackup } from './src/backup';
+import { searchMemories } from './src/rag';
 import { loadApiKey, loadJSON, loadSecret, saveApiKey, saveJSON, saveSecret } from './src/storage';
 import {
   AGENTS, AgentId, Artifact, AuditEntry, Automation, Proposal, TOOLS,
@@ -68,6 +71,8 @@ export default function App() {
   const [githubUser, setGithubUser] = useState('');
   const [githubToken, setGithubToken] = useState('');
   const [backupText, setBackupText] = useState('');
+  const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
+  const [memoryQuery, setMemoryQuery] = useState('');
   const listRef = useRef<FlatList<ChatMessage>>(null);
 
   useEffect(() => {
@@ -205,7 +210,7 @@ export default function App() {
         reply = await chatWithModel(
           { endpoint: settings.endpoint, model: settings.model, apiKey },
           settings, memories, tasks, history,
-          agentSystemPrompt(cls.agent, settings, memories, tasks),
+          agentSystemPrompt(cls.agent, settings, memories, tasks, text),
         );
       } catch (e: any) {
         const pack = searchKnowledge(text);
@@ -298,7 +303,7 @@ export default function App() {
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>{settings.assistantName}</Text>
           <Text style={styles.subtitle}>
-            {settings.mode === 'api' ? `IA conectada • ${settings.model}` : 'Modo demo offline • memória local'}
+            {settings.mode === 'api' ? `IA conectada • ${providerById(settings.providerId).name} • ${settings.model}` : 'v4 • Modo demo offline • memória local'}
           </Text>
         </View>
         <View style={styles.badge}><Text style={styles.badgeText}>{openTasks.length} tarefas • {proposals.filter((x) => x.status === 'pendente').length} aprovações</Text></View>
@@ -355,13 +360,13 @@ export default function App() {
             ))}
           </View>
           <View style={styles.inputRow}>
-            <Pressable style={styles.iconBtn} onPress={dictate}><Text style={styles.iconText}>🎙</Text></Pressable>
+            <Pressable style={styles.iconBtn} onPress={dictate} accessibilityRole="button" accessibilityLabel="Ditar por voz"><Text style={styles.iconText}>🎙</Text></Pressable>
             <TextInput
               style={styles.input} value={input} onChangeText={setInput}
               placeholder={`Fala com a ${settings.assistantName}…`} placeholderTextColor="#8b8fa3"
               multiline onSubmitEditing={() => send()}
             />
-            <Pressable style={styles.sendBtn} onPress={() => send()} disabled={busy}>
+            <Pressable style={styles.sendBtn} onPress={() => send()} disabled={busy} accessibilityRole="button" accessibilityLabel="Enviar mensagem">
               <Text style={styles.sendText}>Enviar</Text>
             </Pressable>
           </View>
@@ -500,13 +505,31 @@ export default function App() {
             <TextInput style={styles.input} value={newMemory} onChangeText={setNewMemory} placeholder="Ex.: meu aniversário é..." placeholderTextColor="#8b8fa3" />
             <Pressable style={styles.sendBtn} onPress={addMemoryManual}><Text style={styles.sendText}>Guardar</Text></Pressable>
           </View>
+          <Text style={styles.label}>Buscar na memória (relevância)</Text>
+          <TextInput style={styles.field} value={memoryQuery} onChangeText={setMemoryQuery}
+            placeholder="ex.: inglês, currículo, treino" placeholderTextColor="#8b8fa3"
+            accessibilityLabel="Buscar na memória" />
           {memories.length === 0 && <Text style={styles.empty}>Nada guardado ainda. No chat: “lembra que...”.</Text>}
-          {memories.map((m) => (
+          {(memoryQuery.trim()
+            ? searchMemories(memoryQuery, memories, 20).map((x) => x.memory)
+            : memories
+          ).map((m) => (
             <View key={m.id} style={styles.card}>
-              <Text style={[styles.cardTitle, { flex: 1 }]}>{m.text}</Text>
-              <Pressable onPress={() => setMemories((p) => p.filter((x) => x.id !== m.id))}><Text style={styles.delete}>Excluir</Text></Pressable>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>{m.pinned ? '📌 ' : ''}{m.title ? `${m.title}: ` : ''}{m.text}</Text>
+                {!!m.tags?.length && <Text style={styles.cardSub}>{m.tags.join(' • ')}</Text>}
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={m.pinned ? 'Desafixar memória' : 'Fixar memória'}
+                onPress={() => setMemories((p) => p.map((x) => (x.id === m.id ? { ...x, pinned: !x.pinned } : x)))}>
+                <Text style={styles.delete}>{m.pinned ? 'Desafixar' : 'Fixar'}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Excluir memória"
+                onPress={() => setMemories((p) => p.filter((x) => x.id !== m.id))}><Text style={styles.delete}>Excluir</Text></Pressable>
             </View>
           ))}
+          {!!memoryQuery.trim() && searchMemories(memoryQuery, memories, 20).length === 0 && memories.length > 0 && (
+            <Text style={styles.empty}>Nada relevante para “{memoryQuery}” na memória local.</Text>
+          )}
         </ScrollView>
       )}
 
@@ -537,13 +560,25 @@ export default function App() {
             A chave fica no cofre do aparelho (web: só na sessão) e nunca vai para o GitHub.
           </Text>
           <View style={styles.quickRow}>
-            {providerPresets.map((p) => (
-              <Pressable key={p.name} style={styles.chip}
-                onPress={() => setSettings({ ...settings, endpoint: p.endpoint, model: p.model, mode: 'api' })}>
+            {PROVIDERS.map((p) => (
+              <Pressable key={p.id} style={[styles.chip, settings.providerId === p.id && styles.chipActive]}
+                accessibilityRole="button" accessibilityLabel={`Provedor ${p.name}`}
+                onPress={() => { setDiagnosis(null); setSettings({ ...settings, providerId: p.id, endpoint: p.endpoint, model: p.model, mode: 'api' }); }}>
                 <Text style={styles.chipText}>{p.name}</Text>
               </Pressable>
             ))}
           </View>
+          <Text style={styles.hint}>{providerById(settings.providerId).note}</Text>
+          {!!providerById(settings.providerId).models.length && (
+            <View style={styles.quickRow}>
+              {providerById(settings.providerId).models.map((m) => (
+                <Pressable key={m} style={[styles.chip, settings.model === m && styles.chipActive]}
+                  onPress={() => setSettings({ ...settings, model: m, mode: 'api' })}>
+                  <Text style={styles.chipText}>{m}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
           <Text style={styles.label}>Endpoint (base URL)</Text>
           <TextInput style={styles.field} autoCapitalize="none" value={settings.endpoint}
             onChangeText={(v) => setSettings({ ...settings, endpoint: v })} />
@@ -552,19 +587,53 @@ export default function App() {
             onChangeText={(v) => setSettings({ ...settings, model: v })} />
           <Text style={styles.label}>Chave de API</Text>
           <TextInput style={styles.field} autoCapitalize="none" secureTextEntry value={apiKey}
-            placeholder="cole sua chave aqui" placeholderTextColor="#8b8fa3"
+            placeholder={providerById(settings.providerId).keyHint} placeholderTextColor="#8b8fa3" accessibilityLabel="Chave de API, guardada no cofre do aparelho"
             onChangeText={(v) => { setApiKey(v); saveApiKey(v); }} />
           <View style={styles.quickRow}>
             <Pressable style={[styles.chip, settings.mode === 'demo' && styles.chipActive]}
               onPress={() => setSettings({ ...settings, mode: 'demo' })}><Text style={styles.chipText}>Modo demo</Text></Pressable>
             <Pressable style={[styles.chip, settings.mode === 'api' && styles.chipActive]}
               onPress={() => setSettings({ ...settings, mode: 'api' })}><Text style={styles.chipText}>Usar minha API</Text></Pressable>
-            <Pressable style={styles.chip} onPress={async () => {
-              try { setNotice(await testConnection({ endpoint: settings.endpoint, model: settings.model, apiKey })); }
-              catch (e: any) { setNotice(e?.message || 'Falha ao conectar.'); }
-            }}><Text style={styles.chipText}>Testar conexão</Text></Pressable>
+            <Pressable style={styles.chip} accessibilityRole="button" accessibilityLabel="Testar conexão com o provedor"
+              onPress={async () => {
+                setDiagnosis(null); setNotice('Testando conexão…');
+                const d = await diagnoseConnection({ endpoint: settings.endpoint, model: settings.model, apiKey });
+                setDiagnosis(d); setNotice('');
+                logAudit(`Diagnóstico ${providerById(settings.providerId).name}/${settings.model}: ${d.ok ? 'OK' : 'falhou'}${d.latencyMs ? ` em ${d.latencyMs} ms` : ''}`);
+              }}><Text style={styles.chipText}>Testar conexão</Text></Pressable>
+            {!!providerById(settings.providerId).keysUrl && (
+              <Pressable style={styles.chip} onPress={() => Linking.openURL(providerById(settings.providerId).keysUrl!)}>
+                <Text style={styles.chipText}>Pegar minha chave</Text>
+              </Pressable>
+            )}
           </View>
+          {!!diagnosis && (
+            <View style={styles.cardCol} accessibilityLiveRegion="polite">
+              <Text style={styles.cardTitle}>{diagnosis.ok ? '✅ Diagnóstico: conectado' : '⚠️ Diagnóstico: problema encontrado'}</Text>
+              <Text style={styles.cardSub}>{diagnosis.message}</Text>
+              <Text style={styles.cardSub}>
+                Provedor: {providerById(settings.providerId).name} • Modelo: {settings.model}
+                {diagnosis.latencyMs ? ` • Latência: ${diagnosis.latencyMs} ms` : ''}
+                {diagnosis.modelsFound ? ` • Modelos na conta: ${diagnosis.modelsFound}` : ''}
+              </Text>
+              <Text style={styles.cardSub}>A chave não aparece aqui nem sai do cofre do aparelho.</Text>
+            </View>
+          )}
           {!!notice && <Text style={styles.notice}>{notice}</Text>}
+          <Text style={styles.label}>Detalhe das respostas</Text>
+          <View style={styles.quickRow}>
+            {(['curta', 'equilibrada', 'detalhada'] as const).map((d) => (
+              <Pressable key={d} style={[styles.chip, settings.detail === d && styles.chipActive]}
+                onPress={() => setSettings({ ...settings, detail: d })}>
+                <Text style={styles.chipText}>{d}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.switchRow}>
+            <Text style={[styles.cardTitle, { flex: 1 }]}>Usar só memórias relevantes (RAG local)</Text>
+            <Switch value={settings.useMemoryRag} accessibilityLabel="Usar só memórias relevantes"
+              onValueChange={(v) => setSettings({ ...settings, useMemoryRag: v })} />
+          </View>
           <Text style={[styles.h1, { marginTop: 22 }]}>Integrações</Text>
           {INTEGRATION_GUIDE.map((g) => (
             <Text key={g.name} style={styles.hint}><Text style={{ fontWeight: '800', color: '#fff' }}>{g.name}: </Text>{g.how}</Text>
@@ -592,7 +661,7 @@ export default function App() {
           <Text style={[styles.h1, { marginTop: 22 }]}>Backup</Text>
           <Text style={styles.hint}>Exporte memória, tarefas, projetos e ajustes (sem chaves/tokens) ou restaure colando um backup.</Text>
           <View style={styles.quickRow}>
-            <Pressable style={styles.chip} onPress={() => Share.share({ title: 'backup-panam.json', message: JSON.stringify({ app:'panam-assistente', version:3, memories, tasks, artifacts, settings }, null, 2) })}>
+            <Pressable style={styles.chip} onPress={() => Share.share({ title: 'backup-panam.json', message: JSON.stringify(createBackup({ memories, tasks, artifacts, automations, settings }), null, 2) })}>
               <Text style={styles.chipText}>Exportar backup</Text>
             </Pressable>
           </View>
@@ -600,9 +669,10 @@ export default function App() {
             placeholder="cole aqui o backup para restaurar" placeholderTextColor="#8b8fa3" />
           <View style={styles.quickRow}>
             <Pressable style={styles.chip} onPress={() => {
-              try { const b=JSON.parse(backupText); if(b.app!=='panam-assistente') throw new Error('backup inválido');
-                if(Array.isArray(b.memories)) setMemories(b.memories); if(Array.isArray(b.tasks)) setTasks(b.tasks);
-                if(Array.isArray(b.artifacts)) setArtifacts(b.artifacts); if(b.settings) setSettings({...defaultSettings,...b.settings});
+              try { const b=parseBackup(backupText);
+                if(b.memories) setMemories(b.memories); if(b.tasks) setTasks(b.tasks);
+                if(b.artifacts) setArtifacts(b.artifacts); if(b.automations) setAutomations(b.automations);
+                if(b.settings) setSettings({...defaultSettings,...b.settings});
                 setNotice('Backup restaurado.'); logAudit('Backup restaurado');
               } catch(e:any){ setNotice(e?.message||'Backup inválido.'); }
             }}><Text style={styles.chipText}>Restaurar backup</Text></Pressable>
@@ -615,7 +685,7 @@ export default function App() {
 
       <View style={styles.tabBar}>
         {([['inicio', '🏠'], ['chat', '💬'], ['agentes', '🤖'], ['projetos', '📁'], ['acoes', '✋'], ['tarefas', '✅'], ['memoria', '🧠'], ['ajustes', '⚙️']] as [Tab, string][]).map(([key, label]) => (
-          <Pressable key={key} style={styles.tabBtn} onPress={() => setTab(key)}>
+          <Pressable key={key} style={styles.tabBtn} onPress={() => setTab(key)} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} accessibilityLabel={key}>
             <Text style={[styles.tabText, tab === key && styles.tabActive]}>{label}</Text>
           </Pressable>
         ))}

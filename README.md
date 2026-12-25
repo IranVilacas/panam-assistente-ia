@@ -15,8 +15,8 @@ chat, **memória local**, **tarefas**, **lembretes com notificação**, **voz**
    - `cria tarefa revisar currículo`
    - `me lembra de estudar amanhã às 9h`
    - `lista tarefas` · `o que você lembra` · `ajuda`
-2. **Sua API (opcional):** em **Ajustes**, escolha OpenAI, OpenRouter, Groq,
-   Ollama local ou qualquer endpoint compatível com OpenAI
+2. **Sua API (opcional):** em **Ajustes**, escolha **Google Gemini**, Groq,
+   OpenAI, OpenRouter, Ollama local ou qualquer endpoint compatível com OpenAI
    (`POST /chat/completions`), informe modelo e **cole sua chave**.
    A chave fica no **cofre do aparelho** (Keychain/Keystore; na web, só na
    sessão do navegador) — nunca no GitHub e nunca em servidor nosso.
@@ -60,6 +60,33 @@ Workflow manual **Android Preview APK** (Actions) compila, valida com
 - Tela **Início** com saudação, status da IA, estatísticas, ações rápidas e próximas tarefas.
 - Backup exportável/restaurável (memória, tarefas, projetos e ajustes; sem chaves/tokens).
 - Versão 3.0.0 (versionCode/buildNumber 3).
+
+## Novidades v4 — alto padrão, sem fingir modelo próprio
+
+A Panam **não foi treinada do zero**: ela é um produto completo sobre o modelo
+do provedor que você conectar (Gemini, Groq, OpenAI, OpenRouter ou Ollama),
+com a sua chave guardada só no cofre do aparelho.
+
+- **Provedores configuráveis**: presets com modelos sugeridos (Gemini
+  `gemini-2.5-flash`, Groq `openai/gpt-oss-120b`, OpenAI, OpenRouter, Ollama)
+  e campo editável para qualquer endpoint compatível com OpenAI.
+- **Diagnóstico de conexão**: testa o provedor, mede latência, confere se o
+  modelo existe na conta e traduz erros (chave recusada, modelo não
+  encontrado, limite de uso) — sem nunca mostrar a chave.
+- **Memória pesquisável (RAG local)**: busca por relevância nas suas
+  memórias/notas (com título, tags e fixadas); só o que é relevante para a
+  pergunta entra no contexto do modelo. Pergunte “o que você lembra sobre
+  inglês?” mesmo offline.
+- **Qualidade por agente**: cada um dos 7 agentes tem instruções próprias
+  (ex.: Carreira nunca inventa experiência; Pesquisa não inventa preço atual)
+  e nível de detalhe configurável (curta/equilibrada/detalhada).
+- **Backup v4 sem segredos**: exporta/restaura memórias, tarefas, projetos,
+  automações e ajustes; chave de API e token são removidos automaticamente.
+  Backups da v3 continuam restauráveis.
+- **Acessibilidade**: rótulos para leitor de tela nas abas e ações principais.
+- **Segurança mantida**: ações externas só com aprovação na aba Ações;
+  senha, código de verificação, CPF e pagamento continuam bloqueados.
+- Versão 4.0.0 (versionCode/buildNumber 4). Testes: `npm test` (25 testes).
 
 ---
 <!-- marca-iran-vilacas -->

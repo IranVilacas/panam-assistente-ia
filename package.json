@@ -1,6 +1,6 @@
 {
   "name": "panam-assistente-ia",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
@@ -9,7 +9,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "tsc src/core.ts src/agents.ts src/generators.ts src/knowledge.ts tests/core.test.ts tests/agents.test.ts --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck --outDir .test-dist && node --test .test-dist/tests/core.test.js .test-dist/tests/agents.test.js",
+    "test": "tsc src/core.ts src/agents.ts src/generators.ts src/knowledge.ts src/rag.ts src/providers.ts src/backup.ts tests/core.test.ts tests/agents.test.ts tests/v4.test.ts --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck --outDir .test-dist && node --test .test-dist/tests/core.test.js .test-dist/tests/agents.test.js .test-dist/tests/v4.test.js",
     "export:web": "expo export --platform web --output-dir dist-web",
     "build:preview:android": "eas build --platform android --profile preview",
     "build:preview:ios": "eas build --platform ios --profile preview"

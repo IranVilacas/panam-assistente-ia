@@ -1,6 +1,6 @@
 export type Role = 'user' | 'assistant';
 export interface ChatMessage { id: string; role: Role; text: string; at: number }
-export interface MemoryItem { id: string; text: string; at: number }
+export interface MemoryItem { id: string; text: string; at: number; title?: string; tags?: string[]; pinned?: boolean }
 export interface TaskItem {
   id: string;
   title: string;
@@ -17,15 +17,21 @@ export interface AssistantSettings {
   endpoint: string;
   model: string;
   voiceOn: boolean;
+  providerId: string;
+  detail: 'curta' | 'equilibrada' | 'detalhada';
+  useMemoryRag: boolean;
 }
 export const defaultSettings: AssistantSettings = {
   assistantName: 'Panam',
   userName: 'Iran',
   tone: 'direta',
   mode: 'demo',
-  endpoint: 'https://api.openai.com/v1',
-  model: 'gpt-4o-mini',
+  endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai',
+  model: 'gemini-2.5-flash',
   voiceOn: false,
+  providerId: 'gemini',
+  detail: 'equilibrada',
+  useMemoryRag: true,
 };
 export type BrainAction =
   | { type: 'memory.add'; text: string }
@@ -94,6 +100,18 @@ export function demoBrain(
   if (mem) {
     const fact = clean(mem[1]).replace(/[.!]+$/, '');
     return { reply: `Guardado na minha memória, ${name}: ${fact}.`, action: { type: 'memory.add', text: fact } };
+  }
+  const about = t.match(/(?:o que (?:você|voce) lembra|lembra) (?:sobre|de) (.+?)\??$/);
+  if (about && memories.length) {
+    const fold = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const terms = fold(about[1]).split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    const hits = memories.filter((m) => terms.some((w) => fold(`${m.title ?? ''} ${m.text} ${(m.tags ?? []).join(' ')}`.toLocaleLowerCase('pt-BR')).includes(w)));
+    return {
+      reply: hits.length
+        ? `Sobre isso eu lembro:\n${hits.map((m, i) => `${i + 1}. ${m.title ? `${m.title}: ` : ''}${m.text}`).join('\n')}`
+        : `Não tenho nada guardado sobre “${about[1]}”. Fala “lembra que...” que eu guardo aqui no aparelho.`,
+      action: { type: 'none' },
+    };
   }
   if (/o que (você|voce) lembra|suas mem[oó]rias|lista.*mem[oó]ria/.test(t)) {
     return {

@@ -1,10 +1,11 @@
 import { AssistantSettings, MemoryItem, TaskItem, uid } from './core';
+import { memoryContextBlock } from './rag';
 
 export type AgentId = 'geral' | 'jogos' | 'sites' | 'carreira' | 'pesquisa' | 'organizacao' | 'automacao';
 export type Risk = 'segura' | 'aprovacao' | 'bloqueada';
 
 export interface AgentDef {
-  id: AgentId; name: string; emoji: string; mission: string; skills: string[]; tools: string[];
+  id: AgentId; name: string; emoji: string; mission: string; skills: string[]; tools: string[]; instructions: string;
 }
 export interface ToolDef { id: string; name: string; risk: Risk; description: string }
 export interface Artifact {
@@ -19,13 +20,13 @@ export interface Automation { id: string; name: string; schedule: string; enable
 export interface AuditEntry { id: string; text: string; at: number }
 
 export const AGENTS: AgentDef[] = [
-  { id: 'geral', name: 'Panam Geral', emoji: '💬', mission: 'Responder perguntas, conversar e coordenar os outros agentes.', skills: ['perguntas', 'explicações', 'planos'], tools: ['browser.search', 'files.generate', 'tasks.manage'] },
-  { id: 'jogos', name: 'Agente de Jogos', emoji: '🎮', mission: 'Elaborar jogos jogáveis, regras, fases, personagens e código.', skills: ['game design', 'HTML/Canvas', 'balanceamento'], tools: ['files.generate', 'github.create_repo', 'browser.search'] },
-  { id: 'sites', name: 'Agente de Sites', emoji: '🌐', mission: 'Criar sites, landing pages, portfólios e lojas simples.', skills: ['HTML/CSS/JS', 'design responsivo', 'SEO básico'], tools: ['files.generate', 'github.create_repo', 'browser.search'] },
-  { id: 'carreira', name: 'Agente de Carreira', emoji: '💼', mission: 'Preparar currículos, cartas, candidaturas e entrevistas. Enviar só com sua aprovação.', skills: ['currículo ATS', 'carta de apresentação', 'entrevistas'], tools: ['files.generate', 'email.draft', 'job.apply', 'browser.search'] },
-  { id: 'pesquisa', name: 'Agente de Pesquisa', emoji: '🔎', mission: 'Pesquisar na web, comparar opções e resumir com fontes.', skills: ['busca', 'comparação', 'resumo'], tools: ['browser.search', 'files.generate'] },
-  { id: 'organizacao', name: 'Agente de Organização', emoji: '🗂️', mission: 'Tarefas, lembretes, calendário, e-mails e arquivos.', skills: ['agenda', 'priorização', 'rascunhos'], tools: ['tasks.manage', 'calendar.create', 'email.draft', 'files.generate'] },
-  { id: 'automacao', name: 'Agente de Automação', emoji: '🤖', mission: 'Rotinas repetidas, GitHub, revisões semanais e lembretes automáticos.', skills: ['rotinas', 'GitHub', 'revisões'], tools: ['github.list_repos', 'github.create_issue', 'tasks.manage', 'calendar.create'] },
+  { id: 'geral', name: 'Panam Geral', emoji: '💬', mission: 'Responder perguntas, conversar e coordenar os outros agentes.', skills: ['perguntas', 'explicações', 'planos'], tools: ['browser.search', 'files.generate', 'tasks.manage'] , instructions: 'Responda a pergunta de forma direta primeiro; depois, se ajudar, um exemplo curto. Se não souber, diga que não sabe e como conferir. Nunca invente fato, preço, data ou link.'},
+  { id: 'jogos', name: 'Agente de Jogos', emoji: '🎮', mission: 'Elaborar jogos jogáveis, regras, fases, personagens e código.', skills: ['game design', 'HTML/Canvas', 'balanceamento'], tools: ['files.generate', 'github.create_repo', 'browser.search'] , instructions: 'Entregue jogo jogável e completo (HTML/Canvas em um arquivo), com objetivo, controles, vitória/derrota e dificuldade crescente. Código comentado em pt-BR e sem bibliotecas externas.'},
+  { id: 'sites', name: 'Agente de Sites', emoji: '🌐', mission: 'Criar sites, landing pages, portfólios e lojas simples.', skills: ['HTML/CSS/JS', 'design responsivo', 'SEO básico'], tools: ['files.generate', 'github.create_repo', 'browser.search'] , instructions: 'Entregue site completo em um arquivo HTML responsivo, com título claro, seções, chamada para ação e acessibilidade básica (contraste, textos alternativos, foco visível). Sem inventar depoimentos ou números.'},
+  { id: 'carreira', name: 'Agente de Carreira', emoji: '💼', mission: 'Preparar currículos, cartas, candidaturas e entrevistas. Enviar só com sua aprovação.', skills: ['currículo ATS', 'carta de apresentação', 'entrevistas'], tools: ['files.generate', 'email.draft', 'job.apply', 'browser.search'] , instructions: 'Use somente experiências e formações que o usuário confirmou; o que faltar, marque [completar]. Currículo de 1 página com palavras-chave da vaga e verbos de ação. Nunca invente experiência, certificação ou fluência.'},
+  { id: 'pesquisa', name: 'Agente de Pesquisa', emoji: '🔎', mission: 'Pesquisar na web, comparar opções e resumir com fontes.', skills: ['busca', 'comparação', 'resumo'], tools: ['browser.search', 'files.generate'] , instructions: 'Compare opções com critérios claros (preço, prazo, prós, contras) e diga o que precisa ser confirmado na fonte oficial. Sem acesso à web neste app, monte a busca e peça o resultado de volta em vez de inventar dados atuais.'},
+  { id: 'organizacao', name: 'Agente de Organização', emoji: '🗂️', mission: 'Tarefas, lembretes, calendário, e-mails e arquivos.', skills: ['agenda', 'priorização', 'rascunhos'], tools: ['tasks.manage', 'calendar.create', 'email.draft', 'files.generate'] , instructions: 'Transforme pedidos vagos em tarefas com próximo passo, prazo e prioridade. Confirme datas e horários antes de sugerir lembrete. Rascunhos de e-mail curtos e educados.'},
+  { id: 'automacao', name: 'Agente de Automação', emoji: '🤖', mission: 'Rotinas repetidas, GitHub, revisões semanais e lembretes automáticos.', skills: ['rotinas', 'GitHub', 'revisões'], tools: ['github.list_repos', 'github.create_issue', 'tasks.manage', 'calendar.create'] , instructions: 'Defina gatilho, frequência, ação e como desligar. Toda rotina externa começa desligada e só roda com aprovação. Registre o que foi feito no histórico.'},
 ];
 
 export const TOOLS: ToolDef[] = [
@@ -102,17 +103,33 @@ export const defaultAutomations: Automation[] = [
   { id: 'backup-memoria', name: 'Backup da memória', schedule: 'Todo domingo às 20h', enabled: false, action: 'Exportar memórias e tarefas para compartilhar' },
 ];
 
-export function agentSystemPrompt(agent: AgentId, settings: AssistantSettings, memories: MemoryItem[], tasks: TaskItem[]): string {
+export function agentSystemPrompt(
+  agent: AgentId,
+  settings: AssistantSettings,
+  memories: MemoryItem[],
+  tasks: TaskItem[],
+  query = '',
+): string {
   const a = agentById(agent);
-  const mem = memories.slice(-20).map((m) => `- ${m.text}`).join('\n') || '- (nenhuma)';
+  const detail = {
+    curta: 'Respostas curtas: no máximo um parágrafo ou lista breve, salvo pedido contrário.',
+    equilibrada: 'Respostas equilibradas: direto ao ponto, com o passo a passo essencial.',
+    detalhada: 'Respostas detalhadas: explique o porquê, dê exemplos e feche com a próxima ação.',
+  }[settings.detail ?? 'equilibrada'];
+  const mem = settings.useMemoryRag === false
+    ? (memories.slice(-20).map((m) => `- ${m.text}`).join('\n') || '- (nenhuma)')
+    : memoryContextBlock(query, memories);
   const open = tasks.filter((t) => !t.done).slice(0, 15).map((t) => `- ${t.title}`).join('\n') || '- (nenhuma)';
   return [
     `Você é ${settings.assistantName}, assistente particular de ${settings.userName}, atuando como ${a.name}.`,
     `Missão: ${a.mission}`,
-    'Responda em português do Brasil, direto e prático. Entregue trabalho pronto (código, texto, plano), não só teoria.',
-    'REGRA DE SEGURANÇA: nunca peça senha, código ou CPF. Ações externas (enviar e-mail/currículo, candidatar, publicar, apagar, gastar) só acontecem depois da aprovação explícita do usuário na aba Ações. Prepare tudo e peça aprovação.',
-    'Não invente acesso a contas. Se faltar integração, diga o passo exato para conectar (OAuth/token limitado).',
-    `Memórias locais:\n${mem}`,
+    `Instruções do agente: ${a.instructions}`,
+    'Responda em português do Brasil. Entregue trabalho pronto (código, texto, plano), não só teoria.',
+    detail,
+    'Qualidade: confira o que escreveu antes de responder; se algo for incerto, marque como incerto em vez de afirmar. Não invente acesso a contas, arquivos ou mensagens fora deste app.',
+    'REGRA DE SEGURANÇA: nunca peça senha, código de verificação, CPF ou dados de pagamento. Ações externas (enviar e-mail/currículo, candidatar, publicar, apagar, gastar) só acontecem depois da aprovação explícita do usuário na aba Ações. Prepare tudo e peça aprovação.',
+    'Se faltar integração, diga o passo exato para conectar (OAuth/token limitado no cofre do aparelho).',
+    `Memórias locais relevantes para esta pergunta:\n${mem}`,
     `Tarefas abertas:\n${open}`,
   ].join('\n');
 }

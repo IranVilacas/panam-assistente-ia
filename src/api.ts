@@ -1,6 +1,8 @@
 import { AssistantSettings, ChatMessage, MemoryItem, TaskItem, normalizeEndpoint, systemPrompt } from './core';
+import { ApiConfig, diagnoseConnection } from './providers';
 
-export interface ApiConfig { endpoint: string; model: string; apiKey: string }
+export type { ApiConfig } from './providers';
+export { PROVIDERS as providerPresets, diagnoseConnection } from './providers';
 
 export async function chatWithModel(
   config: ApiConfig,
@@ -15,7 +17,7 @@ export async function chatWithModel(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (config.apiKey.trim()) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45000);
+  const timer = setTimeout(() => controller.abort(), 60000);
   try {
     const res = await fetch(`${endpoint}/chat/completions`, {
       method: 'POST',
@@ -23,7 +25,7 @@ export async function chatWithModel(
       signal: controller.signal,
       body: JSON.stringify({
         model: config.model.trim(),
-        temperature: 0.7,
+        temperature: settings.detail === 'detalhada' ? 0.6 : 0.7,
         messages: [
           { role: 'system', content: extraSystem ?? systemPrompt(settings, memories, tasks) },
           ...history.slice(-14).map((m) => ({ role: m.role, content: m.text })),
@@ -33,28 +35,29 @@ export async function chatWithModel(
     const data: any = await res.json().catch(() => ({}));
     if (!res.ok) {
       const msg = data?.error?.message || data?.message || `HTTP ${res.status}`;
-      throw new Error(String(msg).slice(0, 220));
+      const hint = res.status === 401 || res.status === 403
+        ? 'Chave recusada: confira a chave nos Ajustes.'
+        : res.status === 404
+          ? 'Modelo não encontrado neste provedor: confira o nome do modelo nos Ajustes.'
+          : res.status === 429
+            ? 'Limite de uso do provedor atingido: espere um pouco ou troque de modelo.'
+            : String(msg).slice(0, 220);
+      throw new Error(hint);
     }
     const text = data?.choices?.[0]?.message?.content;
     if (!text || typeof text !== 'string') throw new Error('O modelo respondeu sem texto.');
     return text.trim();
+  } catch (e: any) {
+    if (e?.name === 'AbortError') throw new Error('O modelo demorou demais para responder. Tente de novo.');
+    throw e;
   } finally {
     clearTimeout(timer);
   }
 }
 
+/** Compatibilidade: diagnóstico completo fica em providers.diagnoseConnection. */
 export async function testConnection(config: ApiConfig): Promise<string> {
-  const endpoint = normalizeEndpoint(config.endpoint);
-  const headers: Record<string, string> = {};
-  if (config.apiKey.trim()) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
-  const res = await fetch(`${endpoint}/models`, { headers });
-  if (!res.ok) throw new Error(`Falha ao conectar: HTTP ${res.status}`);
-  return 'Conexão OK. Endpoint respondeu.';
+  const d = await diagnoseConnection(config);
+  if (!d.ok) throw new Error(d.message);
+  return d.message;
 }
-
-export const providerPresets = [
-  { name: 'OpenAI', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  { name: 'OpenRouter', endpoint: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
-  { name: 'Groq', endpoint: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b' },
-  { name: 'Ollama local', endpoint: 'http://localhost:11434/v1', model: 'llama3.1' },
-];
