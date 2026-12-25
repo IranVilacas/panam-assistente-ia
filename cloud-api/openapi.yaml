@@ -1,0 +1,118 @@
+openapi: 3.1.0
+info:
+  title: Panam Cloud API
+  version: 0.1.0
+  description: API particular da Panam. Autenticação com o JWT do Supabase Auth do próprio Iran.
+servers:
+  - url: https://SEU-PROJETO.supabase.co/functions/v1
+security:
+  - bearerAuth: []
+paths:
+  /chat:
+    post:
+      summary: Conversar com a Panam
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string, maxLength: 8000 }
+                agent: { type: string, default: geral }
+                complexity: { type: string, enum: [simples, normal, dificil], default: normal }
+      responses:
+        '200': { description: Resposta da Panam com provedor e modelo usados }
+        '401': { description: Não autorizado }
+        '402': { description: Orçamento mensal atingido }
+        '429': { description: Rate limit }
+  /memoria:
+    post:
+      summary: Salvar memória
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, content]
+              properties:
+                title: { type: string }
+                content: { type: string }
+                tags: { type: array, items: { type: string } }
+                pinned: { type: boolean }
+      responses: { '201': { description: Memória salva } }
+    get:
+      summary: Buscar memórias
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+      responses: { '200': { description: Lista de memórias } }
+    delete:
+      summary: Apagar memória
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses: { '200': { description: Apagada } }
+  /documentos:
+    post:
+      summary: Enviar documento em texto para conhecimento (RAG)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, text]
+              properties:
+                title: { type: string }
+                text: { type: string }
+      responses: { '201': { description: Documento dividido em trechos } }
+    get:
+      summary: Listar documentos
+      responses: { '200': { description: Lista de documentos } }
+  /acoes:
+    post:
+      summary: Criar ação aguardando aprovação de Iran
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action_type, title]
+              properties:
+                action_type: { type: string, enum: [enviar_email, postar, candidatar, publicar, apagar, outra] }
+                title: { type: string }
+                payload: { type: object }
+      responses: { '201': { description: Ação pendente criada } }
+    get:
+      summary: Listar ações por status
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, default: pendente }
+      responses: { '200': { description: Lista de ações } }
+    patch:
+      summary: Aprovar ou recusar ação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, decision]
+              properties:
+                id: { type: string, format: uuid }
+                decision: { type: string, enum: [aprovada, recusada] }
+      responses: { '200': { description: Decisão registrada } }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
